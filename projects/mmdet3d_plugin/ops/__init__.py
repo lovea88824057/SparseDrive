@@ -1,6 +1,9 @@
 import torch
 
-from .deformable_aggregation import DeformableAggregationFunction
+try:
+    from .deformable_aggregation import DeformableAggregationFunction
+except ImportError:
+    DeformableAggregationFunction = None
 
 
 def deformable_aggregation_function(
@@ -10,6 +13,8 @@ def deformable_aggregation_function(
     sampling_location,
     weights,
 ):
+    if DeformableAggregationFunction is None:
+        raise ImportError('Build deformable_aggregation_ext or set use_deformable_func=False.')
     return DeformableAggregationFunction.apply(
         feature_maps,
         spatial_shape,

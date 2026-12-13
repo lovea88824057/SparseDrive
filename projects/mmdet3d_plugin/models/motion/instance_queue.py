@@ -164,8 +164,11 @@ class InstanceQueue(nn.Module):
         batch_size,
     ):
         ## ego instance init
-        feature_maps_inv = feature_maps_format(feature_maps, inverse=True)
-        feature_map = feature_maps_inv[0][-1][:, 0]
+        if feature_maps[0].ndim == 3:
+            feature_maps_inv = feature_maps_format(feature_maps, inverse=True)
+            feature_map = feature_maps_inv[0][-1][:, 0]
+        else:
+            feature_map = feature_maps[-1][:, 0]
         ego_feature = self.ego_feature_encoder(feature_map)
         ego_feature = ego_feature.unsqueeze(1).squeeze(-1).squeeze(-1)
 

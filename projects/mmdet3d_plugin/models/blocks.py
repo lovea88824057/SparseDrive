@@ -226,6 +226,9 @@ class DeformableFeatureAggregation(BaseModule):
         points_2d = DeformableFeatureAggregation.project_points(
             key_points, projection_mat, image_wh
         )
+        # Match the CUDA operator: samples on or outside the normalized image
+        # boundary contribute zero, including partial grid_sample edge pixels.
+        valid = ((points_2d > 0) & (points_2d < 1)).all(dim=-1)
         points_2d = points_2d * 2 - 1
         points_2d = points_2d.flatten(end_dim=1)
 
@@ -233,7 +236,7 @@ class DeformableFeatureAggregation(BaseModule):
         for fm in feature_maps:
             features.append(
                 torch.nn.functional.grid_sample(
-                    fm.flatten(end_dim=1), points_2d
+                    fm.flatten(end_dim=1), points_2d, align_corners=False
                 )
             )
         features = torch.stack(features, dim=1)
@@ -243,7 +246,7 @@ class DeformableFeatureAggregation(BaseModule):
             0, 4, 1, 2, 5, 3
         )  # bs, num_anchor, num_cams, num_levels, num_pts, embed_dims
 
-        return features
+        return features * valid.permute(0, 2, 1, 3)[:, :, :, None, :, None]
 
     def multi_view_level_fusion(
         self,

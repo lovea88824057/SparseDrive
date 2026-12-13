@@ -17,11 +17,13 @@ import torch.utils.checkpoint as cp
 from einops import rearrange
 try:
     from flash_attn.flash_attn_interface import flash_attn_unpadded_kvpacked_func
-    print('Use flash_attn_unpadded_kvpacked_func')
-except:
-    from flash_attn.flash_attn_interface import  flash_attn_varlen_kvpacked_func as flash_attn_unpadded_kvpacked_func
-    print('Use flash_attn_varlen_kvpacked_func')
-from flash_attn.bert_padding import unpad_input, pad_input, index_first_axis
+except ImportError:
+    try:
+        from flash_attn.flash_attn_interface import flash_attn_varlen_kvpacked_func as flash_attn_unpadded_kvpacked_func
+    except ImportError:
+        flash_attn_unpadded_kvpacked_func = None
+if flash_attn_unpadded_kvpacked_func is not None:
+    from flash_attn.bert_padding import unpad_input, pad_input, index_first_axis
 
 
 def _in_projection_packed(q, k, v, w, b = None):
@@ -60,6 +62,26 @@ class FlashAttention(nn.Module):
             kv: The tensor containing the key, and value. (B, S, 2, H, D) 
             key_padding_mask: a bool tensor of shape (B, S)
         """
+        if flash_attn_unpadded_kvpacked_func is None:
+            if not hasattr(torch.nn.functional, 'scaled_dot_product_attention'):
+                raise ImportError('Install flash-attn or use PyTorch >= 2.0 for attention.')
+            query = q.transpose(1, 2)
+            key, value = kv.unbind(dim=2)
+            # flash-attn's unpad_input uses True for valid keys.
+            mask = None if key_padding_mask is None else key_padding_mask[:, None, None, :].bool()
+            if causal and mask is not None:
+                causal_mask = torch.ones(q.shape[1], key.shape[1], device=q.device, dtype=torch.bool).tril()
+                mask = mask & causal_mask
+            if self.softmax_scale is not None:
+                query = query * (self.softmax_scale * math.sqrt(query.shape[-1]))
+            output = torch.nn.functional.scaled_dot_product_attention(
+                query, key.transpose(1, 2), value.transpose(1, 2),
+                attn_mask=mask,
+                dropout_p=self.dropout_p if self.training else 0.0,
+                is_causal=causal and mask is None,
+            )
+            return output.transpose(1, 2), None
+
         assert q.dtype in [torch.float16, torch.bfloat16] and kv.dtype in [torch.float16, torch.bfloat16]
         assert q.is_cuda and kv.is_cuda
         assert q.shape[0] == kv.shape[0] and q.shape[-2] == kv.shape[-2] and q.shape[-1] == kv.shape[-1]
