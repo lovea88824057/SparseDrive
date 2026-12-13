@@ -83,7 +83,7 @@ def trajectory_to_world(trajectory, world_from_lidar):
     return (points @ world_from_lidar.T)[:, :3]
 
 
-def advance_ego(pose, speed, trajectory, dt, wheelbase=2.8, ego_from_lidar=None):
+def advance_ego(pose, speed, trajectory, dt, wheelbase=2.8, ego_from_lidar=None, return_trace=False):
     """Track the next plan using pure pursuit, acceleration limits and 50 ms steps."""
     trajectory = np.asarray(trajectory, dtype=np.float64)
     if trajectory.shape != (6, 2) or not np.isfinite(trajectory).all():
@@ -104,6 +104,7 @@ def advance_ego(pose, speed, trajectory, dt, wheelbase=2.8, ego_from_lidar=None)
     result = pose.copy()
     local_position = np.zeros(2)
     steering = 0.0
+    trace = []
     substeps = max(1, int(np.ceil(dt / 0.05)))
     sub_dt = dt / substeps
     for _ in range(substeps):
@@ -133,9 +134,19 @@ def advance_ego(pose, speed, trajectory, dt, wheelbase=2.8, ego_from_lidar=None)
         local_position += mean_speed * sub_dt * np.array([np.cos(local_heading), np.sin(local_heading)])
         yaw += yaw_delta
         speed = next_speed
+        if return_trace:
+            turn = yaw-initial_yaw
+            rotation = np.array([[np.cos(turn), -np.sin(turn), 0],
+                                 [np.sin(turn), np.cos(turn), 0], [0,0,1]])
+            trace_pose = result.copy()
+            trace_pose[:3,:3] = rotation @ pose[:3,:3]
+            trace.append(dict(time_s=(_+1)*sub_dt, pose=trace_pose.tolist(), speed_mps=speed))
     turn = yaw - initial_yaw
     rotation = np.array([[np.cos(turn), -np.sin(turn), 0],
                          [np.sin(turn), np.cos(turn), 0], [0, 0, 1]])
     result[:3, :3] = rotation @ pose[:3, :3]
-    return result, speed, {"steering_rad": steering, "acceleration_mps2": acceleration,
-                           "desired_speed_mps": desired_speed}
+    control = {"steering_rad": steering, "acceleration_mps2": acceleration,
+               "desired_speed_mps": desired_speed}
+    if return_trace:
+        control['substeps'] = trace
+    return result, speed, control

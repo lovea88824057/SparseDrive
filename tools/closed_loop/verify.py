@@ -18,6 +18,11 @@ def verify_geometry():
     np.testing.assert_allclose(next_pose[:2, 3], [2.5, 0], atol=1e-8)
     np.testing.assert_allclose(speed, 5.0)
     np.testing.assert_allclose(control["steering_rad"], 0)
+    traced_pose,traced_speed,traced_control=advance_ego(pose,5.,straight,.5,return_trace=True)
+    np.testing.assert_allclose(traced_pose,next_pose,atol=1e-12)
+    np.testing.assert_allclose(traced_speed,speed,atol=1e-12)
+    np.testing.assert_allclose(traced_control['substeps'][-1]['pose'],next_pose,atol=1e-12)
+    assert all(a['time_s']<b['time_s'] for a,b in zip(traced_control['substeps'],traced_control['substeps'][1:]))
     right = straight.copy()
     right[:, 0] = np.arange(1, 7) * 0.4
     right_pose, _, _ = advance_ego(pose, 5.0, right, 0.5)
@@ -165,11 +170,15 @@ def main():
     parser.add_argument("--attention", action="store_true")
     parser.add_argument("--collision", action="store_true")
     parser.add_argument("--navigation", action="store_true")
+    parser.add_argument("--traffic", action="store_true")
     parser.add_argument("--aggregation-extension", help="Path to the original compiled aggregation .so")
     parser.add_argument("--output", default="/tmp/sparsedrive_bridge_verify")
     args = parser.parse_args()
     verify_geometry()
     verify_sensor_reference()
+    if args.traffic:
+        from traffic import verify_simple_rules
+        print(json.dumps({'simple_rule_traffic':verify_simple_rules()}),flush=True)
     if args.navigation:
         import sys
         sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
