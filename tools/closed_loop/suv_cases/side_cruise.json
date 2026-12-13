@@ -1,0 +1,20 @@
+{
+  "asset_track_id": 6,
+  "exclude_actor_ids": [
+    4
+  ],
+  "spawn": {
+    "forward_m": 28,
+    "left_m": 3.5,
+    "speed_mps": "ego"
+  },
+  "appearance": {
+    "body_tint_rgb": [
+      0.8,
+      0.04,
+      0.02
+    ],
+    "strength": 0.9
+  },
+  "events": []
+}
