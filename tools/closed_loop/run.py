@@ -33,11 +33,23 @@ class GaussianWorker:
             raise RuntimeError("Street Gaussians worker exited. Check renderer.log.")
         return json.loads(line)
 
-    def render(self, index, pose, tag, reference=False, include_original=False, lidar_forward=None):
+    def actor_catalog(self):
+        self.process.stdin.write('{"op":"actor_catalog"}\n')
+        self.process.stdin.flush()
+        return self.receive()
+
+    def render(self, index, pose, tag, reference=False, include_original=False, lidar_forward=None,
+               actor_overrides=None, camera_ids=None, exclude_actor_ids=None):
         request = {"index": index, "ego_pose": pose.tolist(), "tag": tag,
                    "reference": reference, "include_original": include_original}
         if lidar_forward is not None:
             request["lidar_forward"] = float(lidar_forward)
+        if actor_overrides is not None:
+            request["actor_overrides"] = actor_overrides
+        if camera_ids is not None:
+            request["camera_ids"] = list(camera_ids)
+        if exclude_actor_ids is not None:
+            request["exclude_actor_ids"] = list(exclude_actor_ids)
         self.process.stdin.write(json.dumps(request) + "\n")
         self.process.stdin.flush()
         message = self.receive()
