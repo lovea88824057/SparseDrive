@@ -290,3 +290,87 @@ FRONT_RIGHT and FRONT_LEFT views; it does not duplicate or pad missing views.
 Previous six/three and five/three original-image ablations measured a camera
 coverage effect. The current three-view reconstruction has not been validated
 as a five/six-camera closed-loop scene.
+
+## Simple reactive follower demo
+
+`traffic_demo.py` adds one state-based reactive vehicle without changing the
+learned Gaussian assets or SparseDrive weights. The existing reconstructed SUV
+(track 6, 17,724 Gaussians) is deliberately initialized 30 m behind ego on the
+approximate road path. This is a staged encounter, not a natural-log interaction.
+The other reconstructed actors continue to replay the original tracks.
+
+```bash
+env LD_LIBRARY_PATH=/usr/lib/wsl/lib /home/wenggongyu/sparsedrive_bridge/venv/bin/python \
+  /mnt/d/Git/SparseDrive/tools/closed_loop/traffic_demo.py \
+  --track-id 6 --start-index 40 --steps 12 \
+  --output /mnt/c/Users/81844/Documents/Codex/2026-12-12/ni-h/outputs/reactive_traffic/reproduce \
+  --scratch /mnt/c/Users/81844/Documents/Codex/2026-12-12/ni-h/work/traffic_reproduce
+```
+
+The default runs three six-second cases: scripted ego cruise, scripted ego
+brake/release, and SparseDrive driving ego. `--without-model` runs only the two
+scripted traffic/rendering validations; it must not be described as learned ego
+driving. `verify.py --traffic` runs the deterministic rule and reference checks.
+
+`traffic.py` supplies a logged-centerline path, vehicle state, oriented-box
+checks and a simple acceleration rule. A nearby aligned leader or short TTC
+causes bounded braking; a clear gap permits acceleration toward target speed.
+This is not IDM. Physics updates use shared pre-update states in steps no longer
+than 50 ms. The ego controller's optional substep trace allows the traffic car
+to react to ego movement inside each 0.5-second planning interval.
+
+The worker accepts `actor_overrides` with track_id, a rigid world_pose and optional
+velocity_world. Runtime ActorPose hooks convert the requested world pose into
+each camera's recorded ego frame, with camera timestamp compensation. The scene
+graph's actual Gaussian transforms are extracted and checked against the request.
+An override is local to one request; omitting it restores original actor replay.
+`actor_catalog()` exposes reconstructed assets and logged poses, and source frame
+IDs are distinct from the clip-local frame IDs. Observer-only camera rendering
+is available without changing SparseDrive's three-camera input.
+
+Validated in the staged case: cruise kept follower speed at 16.64 m/s;
+ego brake/release caused 16.64 -> 11.06 -> 12.92 m/s. The maximum follower speed
+difference between these otherwise matched cases was 5.58 m/s. With SparseDrive
+driving ego, follower speed reached 8.34 m/s and then recovered to 9.69 m/s as
+ego left its following corridor and the leader changed. No NPC/ego or NPC/other
+oriented-box overlap was detected at the 124 synchronous physics samples in
+each of these three cases. These checks are not full physical collision or
+driving-quality certification.
+
+Videos show the ego front view, a following observer, and a BEV state plot. The
+green ego wireframe is a display overlay, not an ego Gaussian mesh and not a
+policy input. The reactive car is actual reconstructed Gaussian geometry. It is
+behind ego in this encounter, so three front cameras do not establish two-way
+visual negotiation or rear perception. Background reconstruction artifacts may
+remain after moving the actor; the override image check exposes the original,
+excluded and relocated views. Ego's previous rightward drift remains unresolved.
+
+IDM can later replace the rule's acceleration law using the same interfaces. It
+needs current/target speed, leader bumper gap and relative speed, vehicle sizes,
+desired time headway/minimum gap, and acceleration/braking parameters. The demo
+already provides these values from simulated states and an approximate path;
+an HD map or new model training is unnecessary for this fixed-path prototype.
+Intersections, lane changes and multiple reactive agents need more route and
+leader-selection logic.
+
+## Scripted SUV cut-in comparison
+
+`scenario.py` and `suv_cases/*.json` define a time-parameterized reconstructed
+SUV, while `suv_demo.py` injects it into Street Gaussians through
+`actor_overrides` and runs SparseDrive in closed loop. `suv_view.py` is an
+offline visualization script that pairs each action case with its baseline
+and renders the comparison below. The SUV follows a scripted event timeline;
+it is not a reactive NPC. The separate reactive follower demo is documented
+above in `traffic_demo.py`.
+
+![SparseDrive closed-loop comparison under scripted SUV cut-in](figures/suv_cutin_policy_compare.png)
+
+At `t = 2.50 s`, both panels share the same initial SUV speed of 16.48 m/s and
+the same reported road offset. In `side_cruise`, the SUV remains in the
+adjacent lane and is labeled `cruise`. In `cutin`, a quintic smootherstep lane
+change moves the SUV toward the ego lane, so its mode is `lane_change`. With
+the same navigation command, the learned planner reduces ego speed from
+9.30 m/s to 8.81 m/s and lowers the first-step target speed from 9.19 m/s to
+8.54 m/s. Blue and red curves show ego and SUV histories in the current ego
+frame; green dots are the six predicted ego waypoints. `First step` denotes the
+average speed implied by the first 0.5 s waypoint, not an instantaneous speed.
