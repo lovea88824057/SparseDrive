@@ -39,9 +39,11 @@ class GaussianWorker:
         return self.receive()
 
     def render(self, index, pose, tag, reference=False, include_original=False, lidar_forward=None,
-               actor_overrides=None, camera_ids=None, exclude_actor_ids=None):
+               actor_overrides=None, camera_ids=None, exclude_actor_ids=None, full_front=False):
         request = {"index": index, "ego_pose": pose.tolist(), "tag": tag,
                    "reference": reference, "include_original": include_original}
+        if full_front:
+            request["full_front"] = True
         if lidar_forward is not None:
             request["lidar_forward"] = float(lidar_forward)
         if actor_overrides is not None:

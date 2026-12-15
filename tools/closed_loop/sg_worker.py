@@ -44,7 +44,23 @@ def main():
         from lib.utils.camera_utils import Camera
         from lib.utils.general_utils import quaternion_to_matrix, matrix_to_quaternion
 
-        dataset = Dataset()
+        # Rendering uses only calibration. Do not decode all training images
+        # and masks into RAM just to discard them before the first request.
+        from unittest.mock import patch
+        def calibrated_cameras(infos, resolution_scale):
+            cameras = []
+            for info in infos:
+                scale = min(1., 1600 / info.width) / resolution_scale
+                K = info.K.copy()
+                K[:2] *= scale
+                c = Camera(id=info.uid, R=info.R, T=info.T, FoVx=info.FovX,
+                           FoVy=info.FovY, K=K, image=torch.zeros(3, int(info.height*scale), int(info.width*scale)),
+                           image_name=info.image_name, metadata=info.metadata.copy(), guidance={})
+                c.original_image = torch.empty(0)
+                cameras.append(c)
+            return cameras
+        with patch("lib.datasets.dataset.cameraList_from_camInfos", calibrated_cameras):
+            dataset = Dataset()
         scene_metadata = dataset.scene_info.metadata
         cameras = dataset.train_cameras[1] + dataset.test_cameras[1]
         by_frame = {}
@@ -65,6 +81,7 @@ def main():
         gaussians.load_state_dict(state_dict=state)
         del state
         gc.collect()
+        torch.cuda.empty_cache()
         renderer = StreetGaussianRenderer()
         frame_ids = sorted(by_frame)
         # Front first, matching the ego feature encoder's selection of camera 0.
@@ -236,6 +253,12 @@ def main():
                 intrinsic = template.get_intrinsic().copy()
                 intrinsic[:2] *= resize
                 intrinsic[1, 2] -= crop_top
+                if request.get("full_front", False):
+                    assert selected_cameras == [0] and not request.get("include_original")
+                    width, height = 672, 384
+                    intrinsic = template.get_intrinsic().copy()
+                    intrinsic[0] *= width / template.image_width
+                    intrinsic[1] *= height / template.image_height
                 if request.get("include_original", False):
                     from PIL import Image
                     original_path = Path(cfg.source_path) / "images" / f"{template.image_name}.png"

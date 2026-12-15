@@ -45,7 +45,10 @@ def check_color(worker, folder, pose, override, excluded):
         raise RuntimeError('Check SUV visibility and color hook: ' + str(stats))
 
 
-def rollout(worker, model, cfg, catalog, folder, mode, steps, proof):
+def rollout(worker, model, cfg, catalog, folder, mode, steps, proof, adapter=None, images=True,
+            choose=None):
+    if choose is not None and adapter is not None:
+        raise ValueError('Use one policy at a time')
     folder.mkdir(parents=True, exist_ok=True)
     save(folder / 'config.json', cfg)
     poses = np.array(worker.info['log_ego_poses'])
@@ -84,6 +87,12 @@ def rollout(worker, model, cfg, catalog, folder, mode, steps, proof):
         plan, output = infer(model, packet, 'straight')
         if i < START:
             continue
+        raw_plan = plan.copy()
+        decision = None
+        if choose is not None:
+            plan, decision = choose(output, i, i != indices[-1])
+        if adapter is not None:
+            plan = adapter(raw_plan.copy(), speed)
         converted = sensor_trajectory_to_ego(plan, packet['ego_from_lidar'])
         s, left = road.project(pose[:2, 3])
         target = vehicle_entity(track, npc['world_pose'], npc['speed'], asset['length'], asset['width'])
@@ -96,11 +105,14 @@ def rollout(worker, model, cfg, catalog, folder, mode, steps, proof):
         np.testing.assert_allclose(actual, npc['world_pose'], atol=2e-4, rtol=1e-5)
         status = model.head.motion_plan_head.instance_queue.prev_ego_status[0, 0]
         rows.append(dict(t=t, frame=i, pose=pose, ego_speed=speed, ego_s=s, ego_left=left,
-                         npc=npc, overlap=overlap, plan=plan, vehicle_plan=converted,
+                         npc=npc, overlap=overlap, raw_plan=raw_plan, plan=plan, vehicle_plan=converted,
                          desired_speed=np.linalg.norm(converted[0]) / .5,
                          predicted_status=status.detach().cpu().tolist(),
                          nav=output['navigation_audit'], rendered_pose=actual))
-        imageio.imwrite(folder / f'{i}.png', packet['images'][0])
+        if decision is not None:
+            rows[-1]['decision'] = decision
+        if images:
+            imageio.imwrite(folder / f'{i}.png', packet['images'][0])
         if i == indices[-1]:
             break
         dt = times[i+5] - times[i]
@@ -113,6 +125,7 @@ def rollout(worker, model, cfg, catalog, folder, mode, steps, proof):
     save(folder / 'rollout.json', rows)
     print(folder.name, mode, len(rows), 'final speed', speed, 'left', left,
           'overlaps', [r['overlap'] for r in rows if r['overlap']], flush=True)
+    return rows
 
 
 def main():
